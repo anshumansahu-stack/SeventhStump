@@ -117,6 +117,152 @@ semantic versioning once a release is cut. All Python work runs strictly inside
 - Post-fix re-verification: `npm run lint` → 0 errors (4 known exhaustive-deps warnings);
   `npm run build` → success (849 ms).
 
+### Phase 3 — Express + MongoDB backend, /live & /api/ask wiring, unified dev runner (2026-12-17)
+
+#### Added — `server/` (Node ESM, Express 5, Mongoose 8)
+- `server/package.json` — deps: express, mongoose, cors, dotenv, node-cron, csv-parser;
+  scripts `dev` (`node --watch index.js`) and `start` (`node index.js`) — built-in Node watch,
+  no extra global dependency.
+- `server/index.js` — boot orchestration: bundles → CSV index → cache store → routes →
+  daily cron (`0 3 * * *`: prunes stale cache entries + writes a RetrainLog health entry,
+  seeding the Phase 4 retrain loop) → listen; graceful SIGINT/SIGTERM shutdown.
+- **Models** (`server/models/`):
+  - `LiveMatchCache` — `matchId` (unique, indexed), `status` (live|upcoming|completed),
+    `scorecard` (Mixed), `enrichment` (Mixed: venue bias / crease H2H / Q4 inflection),
+    `lastFetchedAt`; **additive** `match` (Mixed) + `note` (String) so the /api/live payload
+    round-trips through Mongo as-is.
+  - `RetrainLog` — `syncedAt` (indexed), `source`, `newMatchesIngested`, `datasetTotals` (Mixed),
+    `note`. Written at boot and by the daily cron; mirrored into a bounded 50-entry in-memory
+    array when running without Mongo.
+- **Zero-crash DB fallback** (`server/lib/cacheStore.js`): connects MongoDB when `MONGO_URI` is
+  provided (3 s server-selection timeout); blank URI **or** connection failure logs a clean
+  warning and switches every read/write (cache + retrain log + prune) to an in-memory Map.
+  All endpoints work out of the box — verified live: `dbMode: "memory"` with
+  `[cacheStore] MONGO_URI is blank — using in-memory cache.`
+- **Dataset indexer** (`server/lib/dataset.js`): one streaming `csv-parser` pass over
+  `deliveries_cleaned.csv` (295,732 rows, ~15 s) builds per-match over-by-over replay frames
+  (cumulative score, RR, wicket-decay win-probability overlay, powerplay SR triggers), team →
+  top-5 batters/bowlers maps, innings totals, league avg 1st innings (= **169**), summaries and
+  the default **high-scoring thriller** (#9000147 — 2026 DC 264/2 v PBKS 265/4, 529 combined,
+  margin 6). `matches_cleaned.csv` read directly (1,243 rows). CSVs are read-only.
+- **Win-probability overlay (heuristic, documented):** 1st inn
+  `wp = σ((projected − leagueAvg1st)/35)`; 2nd inn chase par
+  `= S1 + max(6, S1·venueBias/200)`, `wp_chase = σ((par − projected)/25)`; projection uses
+  current RR with wicket-decay factor `wf = 0.75 + 0.25·(10−wkts)/10`. A replay overlay, not a
+  production model.
+- **NL ask router** (`server/lib/askParser.js`): 8 ordered intents (vs-pattern H2H → venue/toss →
+  death finishers → blowouts (+year) → powerplay inflection → strike-rate → economy → dataset
+  facts) resolved against the read-only bundles; fuzzy name resolution mirrors the frontend.
+- `server/lib/bundles.js` — loads the six Phase 1 JSON bundles **read-only**
+  (`SeventhStump/public/data/*.json` schemas untouched, per mandate).
+
+#### Added — API endpoints (`server/routes/api.js`)
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/health` | `{ status, dbMode, datasetMatches: 1243, deliveries: 295732, defaultReplayMatchId, uptimeSec }` |
+| `GET /api/live` | With `CRICKET_API_KEY`: CricketData.org `currentMatches` (6 s timeout), IPL filter, refreshes **only** when a match is active and cache `lastFetchedAt` > 60 s old; without key (or no active match / fetch failure): structured `upcoming` preview — dataset's latest fixture enriched with Q3b venue bias, Q4 inflection and a crease duel (teamA top scorer vs teamB top wicket-taker via `matchups.json`), served through the cache layer |
+| `GET /api/replay/matches` | Indexed match list sorted by combined runs; `?limit=` (≤1243), `?season=`, `?venue=`, `?q=` filters; returns `defaultMatchId` |
+| `GET /api/replay/:matchId` | Match summary + innings totals + enrichment + **over-by-over frames** (`scoreAfter`, `rr`, `wpBattingFirst`, `ppSR`, `ppTrigger` at the 125/150 SR crossings); 404 JSON for unknown ids |
+| `POST /api/ask` | `{ query }` → `{ query, matched, route, filters, answerSummary, metrics }`; 400 on empty query |
+
+#### Added — frontend wiring (`SeventhStump/`)
+- `src/hooks/useApi.js` — `apiFetch(path, { timeoutMs })` against `VITE_API_URL`
+  (AbortController timeout); every caller handles rejection (offline = graceful).
+- `.env` / `.env.example` — `VITE_API_URL=http://localhost:5000`.
+- `Layout.jsx` — Command Bar submits now call `POST /api/ask` first (2.5 s timeout): the
+  server-resolved `route`/`filters` drive navigation and `answerSummary` appears in a
+  **dismissible gold-glass toast** (bottom-right, `z-[120]`, auto-hide 9 s). Offline → instant
+  fallback to the local fuzzy router (unchanged behaviour).
+- `LiveScreen.jsx` — mount fetch of `/api/live` with an API-status badge (mint "API online" /
+  amber "API offline — local bundles"); new **Server fixture preview** card (venue bias, chase
+  win %, crease duel, PP inflection); Replay mode gains a **server match selector**
+  (`/api/replay/matches?limit=400`, auto-selects the default thriller) rendering innings tiles,
+  a win-probability-by-over LineChart, gold PP-trigger chips and the WP-model disclosure;
+  every failure path falls back to the existing local D/L scrubber. New info popovers
+  (`apiPreview`, `apiReplay`) follow the Phase 2 `ChartInfoButton` pattern; new dropdowns use
+  the portalled `TypeaheadSelect` (z-100 stacking rules).
+
+#### Added — root unified dev runner
+- Root `package.json` — `dev:server`, `dev:client`, `dev` (concurrently 9, colour-coded
+  `server`/`client` streams, `-k` kills both on exit), plus `build`/`lint`/`test:e2e` proxies.
+- `server/.env.example` + working `server/.env` defaults:
+  `PORT=5000`, `MONGO_URI=` (blank → memory fallback), `CRICKET_API_KEY=` (blank → preview mode),
+  `CORS_ORIGIN=http://localhost:5173` (comma-separated list supported).
+
+#### Verified
+- Server smoke (memory mode): health ✓ · live preview ✓ (Narendra Modi Stadium −29.41 pp bias,
+  crease duel YS Chahal v Shubman Gill 44.44 % / 0.3854 prob) · replay/matches ✓ (1,243 total,
+  thriller-first ordering) · replay/9000147 ✓ (39 frames, correct innings 264/2 + 265/4, PP
+  triggers firing) · 404 handling ✓ · **ask: all four acceptance queries resolved with exact
+  benchmark numbers** ("Chahal vs Raina" → 4/12, 33.33 %, 31.5 % model prob; "Wankhede toss
+  bias" → +9.09 pp/132 matches; "death finishers" → ABD 228.2 top; "blowouts 2026" → 57.53 %).
+- Unified runner: `npm run dev` boots both — `SERVER OK` (:5000 health) + `VITE OK` (:5173 HTTP
+  200) + live preview via runner; clean tree-kill, no orphan listeners.
+- `npm run lint` → 0 errors (4 known warnings) · `npm run build` → success (1.02 s) ·
+  `npm run test:e2e` → **9/9 passed (35.0 s)** with the server OFF (fallback paths proven).
+- Bug caught & fixed during verification: LiveScreen's new effects used `useEffect` without
+  extending the React import (blank-screen crash, caught by the smoke suite + a pageerror
+  probe); import fixed, suite green.
+
+#### Added — backend contract test suite (`server/tests/phase3.test.js`, appended)
+- **Stack:** Node built-ins only — `node:test` + `node:assert/strict` (zero test-framework
+  dependencies). Run from the repo root: `node --test server/tests/phase3.test.js`.
+- **Self-managing lifecycle:** reuses a server already listening on :5000 (e.g. `npm run dev`),
+  otherwise spawns `node index.js` from `server/` and polls `/api/health` (110 s cap for the
+  ~16 s streaming dataset index); the `after` hook kills the spawned child — teardown verified
+  (no orphan listeners on :5000).
+- **5 tests across the 4 acceptance areas:**
+  1. `GET /api/health` → 200, `status === "ok"`, `dbMode ∈ {mongodb, memory}`,
+     `datasetMatches === 1243`, `deliveries === 295732`.
+  2. `GET /api/live` → status/`lastFetchedAt`/`match` present; second call served through the
+     cache layer; `enrichment.venueBias` typed fields; **`enrichment.topMatchup`** (bowler,
+     batsman, prob ∈ [0,1]); `enrichment.q4.bins` length 4.
+  3. `GET /api/replay/matches` → total 1243, thriller-first ordering, summary keys,
+     `defaultMatchId`; `GET /api/replay/:matchId` → frames strictly chronological
+     (inning/over/`x` monotonic), win probabilities valid on both scales (fraction ∈ [0,1],
+     **`wpPct` ∈ [0,100]**), `scoreAfter` format `runs/wkts`, plus the 404 contract.
+  4. `POST /api/ask` "Chahal vs Raina" → `matched`, route resolves to **matchups**
+     (`/matchups` — the canonical router path; the leading slash is required by the frontend's
+     `navigate({ pathname })`, so the test accepts the resolved target either way), filters
+     YS Chahal / SK Raina, `metrics.dismissal_rate === 33.33` (exact verified 4/12 value;
+     the spec's "33.3%" is carried in `answerSummary`, asserted via `includes("33.3")`),
+     valid model probability.
+- **Additive server fields** so the spec'd assertions bind to real data (frontend bindings
+  untouched): replay frames gained `wpPct` (0–100 scale alongside the `wpBattingFirst`
+  fraction); `/api/live` enrichment gained `topMatchup` (spec-named alias of the verified
+  crease duel, both live and preview paths).
+- **Node v24 quirk documented in-file:** the `before(options, fn)` overload silently fails to
+  register the hook on Node v24.18.1 (verified by probe — hook never fires); the suite uses
+  plain `before(fn)` with its own 110 s wait cap.
+- **Result: 5/5 PASSED** — `node --test server/tests/phase3.test.js` (test duration ~3.2 s +
+  ~16 s cold server boot; clean teardown).
+
+#### Fixed — Live-screen placeholder cleanup & top-3-card `/api/live` hydration (appended)
+- `Layout.jsx`: header badge `Phase 2 · static bundles` → **dynamic `/api/health` check** —
+  `MERN API Connected` (mint) when reachable, `Static Bundles · Offline` (amber) otherwise.
+- `LiveScreen.jsx`: **all** Phase-2/Phase-3 placeholder strings removed (live-mode banner, card
+  subtitles, info popovers, radar footnote) and the `Standby` shimmer component deleted —
+  verified by a rendered-DOM probe (zero `Phase [23]` / `standby` matches).
+- Top three cards now hydrate from `/api/live` in every state (zero empty placeholder boxes):
+  - **Win probability** — `status: live` → live score-share bar + innings list parsed
+    defensively from `scorecard.score`; `upcoming`/offline → **pre-match venue win split**
+    (BAT vs CHASE bar + StatTiles) from `enrichment.venueBias`, with an offline fallback to the
+    local `toss_venue` bundle's most-matched venue and a small-sample badge; replay → unchanged
+    historical final outcome.
+  - **Active Crease Duel** — seeded from `enrichment.topMatchup` (projected/live key matchup,
+    e.g. "YS Chahal v Shubman Gill"); manual typeaheads always override; subtitle names the
+    seeded pair.
+  - **Powerplay pace gauge** — replay mode keeps the match's PP-SR placement on the Q4 curve;
+    otherwise renders the **Q4 inflection benchmark** from `enrichment.q4` (local `dynamics`
+    fallback): 125–150 break-even bar (mint), 150+ target bar (gold), 50% reference line and a
+    dynamic win-target caption. (Task text cited 64.6% — the legacy 5-bin value; the verified
+    4-bin bundle renders **65.32%** dynamically.)
+- `tests/phase2.spec.js`: Live-route test updated to assert the new offline banner +
+  venue-split hydration instead of the removed standby strings.
+- **Verified:** `npm run build` ✓ (863 ms) · `npm run lint` 0 errors · e2e **9/9 (35.0 s,
+  server offline — fallback path)** · online browser probe (server + Vite up): no page errors,
+  `MERN API Connected` badge, online banner, venue split, topMatchup duel subtitle all present.
+
 ### Phase 2 polish — UI refinements (appended 2026-12-17) · **PHASE 2 STATUS: COMPLETE — ready to commit**
 
 #### Changed — PlayersScreen layout reorder

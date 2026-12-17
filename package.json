@@ -1,0 +1,17 @@
+{
+  "name": "seventhstump-root",
+  "private": true,
+  "version": "0.0.0",
+  "description": "SeventhStump unified dev runner — Express (:5000) + Vite (:5173) together",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix SeventhStump run dev",
+    "dev": "concurrently -k -n server,client -c green,yellow \"npm run dev:server\" \"npm run dev:client\"",
+    "build": "npm --prefix SeventhStump run build",
+    "lint": "npm --prefix SeventhStump run lint",
+    "test:e2e": "npm --prefix SeventhStump run test:e2e"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

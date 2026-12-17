@@ -1,0 +1,20 @@
+{
+  "name": "seventhstump-server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "SeventhStump Phase 3 — Express + MongoDB backend (live cache, replay frames, NL ask router)",
+  "main": "index.js",
+  "scripts": {
+    "dev": "node --watch index.js",
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "csv-parser": "^3.0.0",
+    "dotenv": "^16.4.5",
+    "express": "^5.1.0",
+    "mongoose": "^8.9.5",
+    "node-cron": "^3.0.3"
+  }
+}

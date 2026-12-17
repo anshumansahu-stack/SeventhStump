@@ -70,9 +70,10 @@ test("Live route renders clean; Historical Replay mode shows the PP pace chart",
 
   await page.goto("/live");
   await expect(page.getByRole("heading", { name: /Live Match Command Center/ })).toBeVisible();
-  // honest standby state until Phase 3 /api/live
-  await expect(page.getByText(/Phase 3 \/api\/live/)).toBeVisible();
-  await expect(page.getByText(/Win-probability bar goes live/)).toBeVisible();
+  // offline state: honest banner + the Win-probability card hydrated with the
+  // pre-match venue win split (zero placeholder boxes)
+  await expect(page.getByText(/API offline — widgets run on local bundles/)).toBeVisible();
+  await expect(page.getByText(/Pre-match venue win split/)).toBeVisible();
 
   // switch to the data-live replay state → PP pace gauge chart must render
   await page.getByRole("button", { name: /Historical Replay/ }).click();

@@ -3,9 +3,10 @@ import { createPortal } from "react-dom";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Home, Users, Swords, MapPin, Activity, Radio,
-  Search, Command, ShieldCheck, Zap,
+  Search, Command, ShieldCheck, Zap, X,
 } from "lucide-react";
 import { useDataBundle } from "../hooks/useDataBundle.js";
+import { apiFetch } from "../hooks/useApi.js";
 import { Badge } from "./SharedUI.jsx";
 
 const NAV = [
@@ -90,13 +91,47 @@ function CommandBar() {
       .map((it) => ({ ...it, params: extractParams(it.to, s) }));
   }, [q]);
 
-  const go = (c) => {
-    const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(c.params)) if (v) sp.set(k, v);
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), 9000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const go = async (c) => {
+    const rawQ = q.trim();
     setOpen(false);
     setQ("");
-    const search = sp.toString();
-    navigate({ pathname: c.to, search: search ? `?${search}` : "" });
+    let nav = null;
+    try {
+      /* Phase 3: server-resolved intent (richer fuzzy matching + stat summary).
+         Offline → instant rejection → local fuzzy router fallback below. */
+      const res = await apiFetch("/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: rawQ }),
+        timeoutMs: 2500,
+      });
+      if (res?.route) {
+        const sp = new URLSearchParams();
+        for (const [k, v] of Object.entries(res.filters ?? {})) {
+          if (v != null && v !== "") sp.set(k, String(v));
+        }
+        const search = sp.toString();
+        nav = { pathname: res.route, search: search ? `?${search}` : "" };
+        if (res.answerSummary) setToast({ text: res.answerSummary, route: res.route });
+      }
+    } catch {
+      /* server offline — fall back to the local fuzzy router */
+    }
+    if (!nav) {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(c.params)) if (v) sp.set(k, v);
+      const search = sp.toString();
+      nav = { pathname: c.to, search: search ? `?${search}` : "" };
+    }
+    navigate(nav);
   };
 
   return (
@@ -149,15 +184,49 @@ function CommandBar() {
         </div>,
         document.body,
       )}
+      {/* Dismissible /api/ask answer toast (z-120 — above every popover) */}
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-[120] w-80 rounded-2xl border border-[#facc15]/35 bg-[#041d12]/95 p-4 shadow-2xl backdrop-blur-xl">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-display text-xs font-semibold text-[#facc15]">SeventhStump answer</p>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss answer"
+              className="text-[#a7f3d0]/60 transition-colors hover:text-[#facc15]"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#d9f99d]">{toast.text}</p>
+          <p className="mt-1 font-mono text-[10px] text-[#a7f3d0]/50">routed → {toast.route}</p>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function Layout() {
   const { data: ov } = useDataBundle("overview");
+  const [apiOnline, setApiOnline] = useState(false);
   const badge = ov
     ? `${ov.kpi.matches.toLocaleString()} Matches · ${ov.kpi.seasons}`
     : "Loading dataset…";
+
+  /* Backend reachability for the header status badge */
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/health", { timeoutMs: 2500 })
+      .then(() => {
+        if (!cancelled) setApiOnline(true);
+      })
+      .catch(() => {
+        if (!cancelled) setApiOnline(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -208,7 +277,11 @@ export default function Layout() {
             </div>
             <CommandBar />
             <div className="ml-auto hidden lg:block">
-              <Badge variant="mint">Phase 2 · static bundles</Badge>
+              {apiOnline ? (
+                <Badge variant="mint">MERN API Connected</Badge>
+              ) : (
+                <Badge variant="amber">Static Bundles · Offline</Badge>
+              )}
             </div>
           </div>
           <nav className="mt-3 flex gap-2 overflow-x-auto md:hidden">

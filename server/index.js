@@ -1,0 +1,104 @@
+/**
+ * SeventhStump server — Phase 3 entry point.
+ * Boots: JSON bundles → CSV dataset index → cache store (Mongo or memory
+ * fallback) → routes → daily cron housekeeping. Zero-crash by design: a
+ * missing MONGO_URI or unreachable MongoDB degrades to the in-memory cache.
+ */
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import cron from "node-cron";
+import {
+  connectCacheStore, getDbMode, closeCacheStore, logRetrain, pruneStale,
+} from "./lib/cacheStore.js";
+import { loadBundles } from "./lib/bundles.js";
+import { loadDataset } from "./lib/dataset.js";
+import { buildAsker } from "./lib/askParser.js";
+import { buildApiRouter } from "./routes/api.js";
+
+const PORT = Number(process.env.PORT ?? 5000);
+const startedAt = Date.now();
+
+const app = express();
+app.use(
+  cors({
+    origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  }),
+);
+app.use(express.json());
+
+async function boot() {
+  console.log("[boot] loading verified JSON bundles (read-only)…");
+  const bundles = loadBundles();
+  console.log(`[boot] bundles ready (${Object.keys(bundles).length}).`);
+
+  console.log("[boot] indexing matches_cleaned.csv + deliveries_cleaned.csv (streaming)…");
+  const dataset = await loadDataset(bundles);
+  console.log(
+    `[boot] dataset indexed: ${dataset.matches.length} matches · ${dataset.deliveriesCount} deliveries · ` +
+    `league avg 1st inn = ${dataset.leagueAvgFirstInnings} · default thriller #${dataset.defaultMatchId}.`,
+  );
+
+  const ask = buildAsker(bundles, dataset);
+  const dbMode = await connectCacheStore();
+
+  await logRetrain({
+    source: "startup",
+    newMatchesIngested: 0,
+    datasetTotals: {
+      matches: dataset.matches.length,
+      deliveries: dataset.deliveriesCount,
+      defaultMatchId: dataset.defaultMatchId,
+    },
+    note: `server boot (dbMode=${dbMode})`,
+  });
+
+  app.use(buildApiRouter({ dataset, bundles, ask, startedAt }));
+  app.get("/", (_req, res) =>
+    res.json({ service: "seventhstump-server", health: "/api/health" }),
+  );
+
+  // Daily housekeeping (seeds the Phase 4 retrain loop): prune stale live-cache
+  // entries and record a RetrainLog health entry.
+  cron.schedule("0 3 * * *", async () => {
+    try {
+      const pruned = await pruneStale(24 * 3600 * 1000);
+      await logRetrain({
+        source: "cron:daily",
+        newMatchesIngested: 0,
+        datasetTotals: {
+          matches: dataset.matches.length,
+          deliveries: dataset.deliveriesCount,
+        },
+        note: `pruned ${pruned} stale cache entries`,
+      });
+      console.log(`[cron] daily housekeeping done (pruned ${pruned}).`);
+    } catch (e) {
+      console.warn("[cron] housekeeping failed:", e.message);
+    }
+  });
+
+  app.listen(PORT, () => {
+    console.log(`[seventhstump-server] listening on http://localhost:${PORT} (dbMode=${getDbMode()})`);
+  });
+}
+
+boot().catch((err) => {
+  console.error("[boot] fatal:", err);
+  process.exit(1);
+});
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, async () => {
+    console.log(`\n[seventhstump-server] ${sig} — shutting down…`);
+    try {
+      await closeCacheStore();
+    } catch {
+      /* already closed */
+    }
+    process.exit(0);
+  });
+}
