@@ -7,6 +7,23 @@ semantic versioning once a release is cut. All Python work runs strictly inside
 
 ## [Unreleased]
 
+### Docs — public README.md (2026-12-18)
+
+- Added repo-root **`README.md`** (~600 lines) serving as both the public GitHub showcase and the
+  interview-prep script:
+  - **Showcase:** ASCII architecture diagram (build-time → run-time flow), 6-screen feature
+    breakdown (Home / Players / Matchups / Venues / Dynamics / Live), verified 2007/08–2026
+    benchmark table (incl. the two honest corrections: era chase 54.7 %, 150+ PP bin 65.32 %),
+    Phase 4 retrain-loop docs, tech stack, `seventhstump_venv` + MERN setup/run commands,
+    environment-variable + API-reference tables, 3 test gates (20/20), repo layout, design
+    system, known limitations, credits.
+  - **"Architecture & Interview Walkthrough"** section: 30-second pitch; the matches↔deliveries
+    crosswalk join (composite truth key, reserved 9M id block); extras-purified formulas
+    (strict-Q1 SR / Q1b economy / Q4-Q5 legal filters); the Q2 H2H hierarchical empirical-Bayes
+    model + honest LR diagnostic (AUC ≈ 0.52); lazy-loading the 6.08 MB `matchups.json` via
+    `useDataBundle`; Express 60 s-TTL caching with the zero-crash Mongo→memory store and
+    offline/replay fallbacks; composite-key Cricsheet dedup; test strategy; rapid-fire Q&A.
+
 ### Phase 4 QA — automated test suite (`server/tests/phase4.test.js`, 2026-12-18)
 
 - New `node:test` suite — **6/6 pass** (~64 s; all Python strictly inside `seventhstump_venv`):
