@@ -9,20 +9,20 @@ __pycache__/
 raw_datasets/
 misc_datasets/
 
-# Cleaned CSVs
-deliveries_cleaned.csv
-matches_cleaned.csv
+# Cleaned CSVs (TRACKED for Render deployment: matches_cleaned.csv, deliveries_cleaned.csv)
 
-# Node / React / Vite (inside SeventhStump/ and future server/)
+# Node / React / Vite (inside SeventhStump/ and server/)
 SeventhStump/node_modules/
 SeventhStump/dist/
 SeventhStump/test-results/
 SeventhStump/playwright-report/
 SeventhStump/blob-report/
+server/node_modules/
 node_modules/
 dist/
 .env
 .env.local
+server/.env
 
 # OS & Editor files
 .DS_Store
