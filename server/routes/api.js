@@ -8,7 +8,8 @@
  *   POST /api/ask               → { query } → { route, filters, answerSummary, metrics }
  */
 import { Router } from "express";
-import { cacheGet, cacheSet, getDbMode } from "../lib/cacheStore.js";
+import { cacheGet, cacheSet, getDbMode, getLatestRetrain } from "../lib/cacheStore.js";
+import { runCricsheetSync, recordSync, isSyncRunning } from "../lib/retrain.js";
 
 const REFRESH_MS = 60_000; // live-feed refresh window (per spec)
 
@@ -194,6 +195,40 @@ export function buildApiRouter({ dataset, bundles, ask, startedAt }) {
       return res.status(400).json({ error: "query is required" });
     }
     res.json(ask(query));
+  });
+
+  /* ── Phase 4: retrain trigger ── */
+  router.get("/api/retrain/status", async (_req, res) => {
+    const latest = await getLatestRetrain();
+    res.json({
+      status: "ok",
+      syncRunning: isSyncRunning(),
+      cronEnabled: (process.env.ENABLE_CRICSHEET_CRON ?? "false").toLowerCase() === "true",
+      dataset: {
+        matches: dataset.matches.length,
+        deliveries: dataset.deliveriesCount,
+        defaultMatchId: dataset.defaultMatchId,
+      },
+      datasetMatches: dataset.matches.length,
+      latestRetrain: latest,
+    });
+  });
+
+  router.post("/api/retrain/sync", async (req, res) => {
+    const dryRun = Boolean(req.body?.dry_run);
+    try {
+      const result = await runCricsheetSync({ dryRun });
+      await recordSync(result);
+      res.json({
+        ok: result.exitCode === 0,
+        exitCode: result.exitCode,
+        dryRun: result.dryRun,
+        summary: result.summary,
+        output: result.stdout.slice(-3000),
+      });
+    } catch (e) {
+      res.status(e.status ?? 500).json({ ok: false, error: e.message });
+    }
   });
 
   return router;

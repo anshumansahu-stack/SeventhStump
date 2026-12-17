@@ -7,6 +7,26 @@ semantic versioning once a release is cut. All Python work runs strictly inside
 
 ## [Unreleased]
 
+### Phase 4 QA — automated test suite (`server/tests/phase4.test.js`, 2026-12-18)
+
+- New `node:test` suite — **6/6 pass** (~64 s; all Python strictly inside `seventhstump_venv`):
+  1. **CLI dry-run idempotency** — `--dry-run --local-zip` exits 0 with `new_matches === 0`, `next_id === 9000200`; both CSVs, all 6 bundles and `CHANGELOG.md` byte-identical afterwards.
+  2. **Retrain endpoints** — `GET /api/retrain/status` (200, `cronEnabled:false`, `datasetMatches:1243`), `POST /api/retrain/sync {"dry_run":true}` (ok + parsed `SYNC_SUMMARY`), and a **409 busy-guard** proof for concurrent syncs.
+  3. **Synthetic ingestion (isolated)** — temp Cricsheet zip with a synthetic 2027-03-22 MI v CSK fixture (1 over / 6 balls, dayfirst-slash info date) run through the real pipeline: matches → 1244 (id `9000200`), deliveries → 295,738 with exact 21-column parity (wide / bowled / caught+fielder mappings spot-checked), `overview.json` refreshed in grown mode, CHANGELOG auto-entry asserted — then **full byte-exact restore** in `finally`.
+  4. **Cleanliness proof** — repo verified byte-identical post-run (CHANGELOG + bundles hashed, no staging pollution).
+- Supporting fixes shipped with the suite: `precompute.py` **grown-dataset mode** (`SEVENTHSTUMP_ALLOW_GROWN=1`, set by the sync script during ingestion — numeric benchmarks become advisory, structural invariants still gate; default standalone runs keep the strict 28/28 gate); `sync_cricsheet.py` `iso_date()` dayfirst-slash normalization; `datasetMatches` alias on `/api/retrain/status`.
+- Regression: `node --test server/tests/phase3.test.js` → 5/5 green.
+
+### Phase 4 — Automated Post-Match Retraining Loop (scripts/ + server/) — COMPLETE
+
+- **`scripts/sync_cricsheet.py`** (runs strictly inside `seventhstump_venv`): downloads the latest `ipl_csv2.zip` (or `--local-zip` for offline runs) into `raw_datasets/cricsheet_staging/`, and finds genuinely new matches by **composite key `(date, sorted canonical team pair)`** — never the raw Cricsheet filename id (the dataset mixes 1,044 Cricbuzz ids with 199 synthesized 9M-block ids).
+- **Schema preservation:** header-drift asserts on both CSVs before any write; new rows are built under the exact 21-column `matches_cleaned.csv` / `deliveries_cleaned.csv` schemas (canonical franchise names, normalized venues, ISO dates, 0-indexed overs, `is_super_over` flags, `method='D/L'`, Phase 0 delivery mapping) so `backend/precompute.py` runs unchanged. New ids continue the 9M synthetic block: `max(existing)+1` (currently **9000200+**).
+- **Pipeline on ingestion (`new_matches > 0`):** append CSV rows → auto-run `precompute.py` (JSON bundles + Q2 H2H recalibration) → dated structured `CHANGELOG.md` entry. `--dry-run` reports counts and touches nothing; every run prints a machine-readable `SYNC_SUMMARY {json}` line.
+- **Express retrain trigger:** `GET /api/retrain/status` (latest `RetrainLog` + dataset counts + cron state) and `POST /api/retrain/sync` (busy-guarded spawn of the venv sync, `{"dry_run":true}` supported, result recorded in `RetrainLog`/memory). New `server/lib/retrain.js` + `cacheStore.getLatestRetrain()`.
+- **Cron:** disabled-by-default daily `node-cron` job (`ENABLE_CRICSHEET_CRON=false` in `server/.env.example`; schedule via `CRICSHEET_CRON_SCHEDULE`, default `0 4 * * *`) for live-season auto-syncing.
+- **Verified (2026-12-17):** `--dry-run` idempotent — **0 new matches** against the 1,243-match / 295,732-delivery dataset with the freshly downloaded archive; `GET /api/retrain/status` + `POST /api/retrain/sync` tested live (memory mode); `node --test server/tests/phase3.test.js` 5/5 green.
+- Documented limitation (unchanged from Phase 0): synthesized rows carry `match_type='League'` — Cricsheet playoff files lack `match_number`; no downstream consumer uses `match_type`.
+
 ### Phase 2 — SeventhStump React UI & interactive charts (2026-12-17)
 
 #### Added — design system & shell

@@ -135,6 +135,24 @@ Phase 3: MERN Live Backend & Graceful Caching (server/)
 • Implement /api/live with a shared 60–90 second polling lock (preventing rate-limit exhaustion on CricketData.org / public live endpoints) and /api/replay/:matchId for historical match scrubbing.
 • Build LiveMatch.jsx (/live) with Live, Off-Match Preview, and Historical Replay modes.
 
-Phase 4: Automated Post-Match Retraining Loop (scripts/)
+Phase 4: Automated Post-Match Retraining Loop (scripts/) — COMPLETE
 
-• Create scripts/sync_cricsheet.py (scheduled daily cron via seventhstump_venv) to fetch new ipl_csv2.zip matches, apply datasets_cleaning.ipynb normalization rules, append new rows to matches_cleaned.csv & deliveries_cleaned.csv, regenerate JSON bundles, and append entries to CHANGELOG.md.
+- [x] Create scripts/sync_cricsheet.py (runs strictly inside seventhstump_venv):
+      downloads the latest ipl_csv2.zip (or --local-zip for offline runs) into
+      raw_datasets/cricsheet_staging/; identifies new matches by COMPOSITE KEY
+      (date + canonical team pair — never the Cricsheet filename id); applies
+      datasets_cleaning.ipynb normalization (canonical teams/venues, ISO dates,
+      0-indexed overs, is_super_over flags, method='D/L'); appends under the
+      exact 21-column schemas with sequential 9M-block ids (max+1 → 9000200+);
+      --dry-run reports without modifying anything.
+- [x] On ingestion (new_matches > 0): auto-runs backend/precompute.py (JSON
+      bundles + Q2 H2H model recalibration) and appends a dated structured
+      CHANGELOG.md entry; prints a machine-readable SYNC_SUMMARY line.
+- [x] Express wiring: GET /api/retrain/status (latest RetrainLog + dataset
+      counts + cron state) and POST /api/retrain/sync (busy-guarded spawn of
+      the venv sync; {"dry_run":true} supported; recorded in RetrainLog);
+      disabled-by-default daily node-cron job (ENABLE_CRICSHEET_CRON=false,
+      CRICSHEET_CRON_SCHEDULE default 0 4 * * *).
+- [x] Verified: dry-run idempotent (0 new matches vs the 1,243-match dataset,
+      latest archive downloaded 2026-12-17); both endpoints tested live;
+      node --test server/tests/phase3.test.js 5/5 regression green.

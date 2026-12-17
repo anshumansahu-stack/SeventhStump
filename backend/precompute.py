@@ -14,6 +14,12 @@ Conventions (mirroring the EDA notebooks — documented per bundle in each JSON'
   * overs 0-indexed: Powerplay 0-5, Middle 6-14, Death 15-19.
 
 Run     : seventhstump_venv\\Scripts\\python.exe backend\\precompute.py
+Grown   : SEVENTHSTUMP_ALLOW_GROWN=1 (set by scripts/sync_cricsheet.py during
+          real ingestion) — dataset-size asserts become monotonic (>= baseline)
+          and the numeric CHART_INVENTORY benchmarks turn advisory; the
+          structural invariants (model prob ranges, bunny ordering, schema
+          additions) still gate the exit code. Default standalone runs keep
+          the strict frozen-dataset gate (exact 1243/295732 + all 28 checks).
 """
 import json
 import os
@@ -33,13 +39,22 @@ PP, MID, DEATH = range(0, 6), range(6, 15), range(15, 20)
 REG = list(PP) + list(MID)
 MIN_BALLS_LEADER = 120
 GENERATED = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+GROWN = os.environ.get("SEVENTHSTUMP_ALLOW_GROWN", "") == "1"
 
 
 def load_data():
     m = pd.read_csv(os.path.join(ROOT, "matches_cleaned.csv"))
     d = pd.read_csv(os.path.join(ROOT, "deliveries_cleaned.csv"))
-    assert len(m) == 1243, f"matches expected 1243, got {len(m)}"
-    assert len(d) == 295732, f"deliveries expected 295732, got {len(d)}"
+    if GROWN:
+        # Ingestion mode (sync_cricsheet.py): dataset has grown past the verified
+        # baseline — monotonicity sanity only; numeric benchmarks go advisory.
+        assert len(m) >= 1243, f"matches regressed: {len(m)} < 1243"
+        assert len(d) >= 295732, f"deliveries regressed: {len(d)} < 295732"
+        print(f"[precompute] GROWN-DATASET mode: {len(m)} matches / {len(d):,} deliveries "
+              f"(verified baseline 1243 / 295,732) — numeric benchmarks advisory.")
+    else:
+        assert len(m) == 1243, f"matches expected 1243, got {len(m)}"
+        assert len(d) == 295732, f"deliveries expected 295732, got {len(d)}"
     return m, d
 
 
@@ -453,11 +468,32 @@ def build_matchups(d, m):
 
 
 def verify(bundles):
-    """Assert every bundle against the verified CHART_INVENTORY.md benchmarks."""
+    """Assert every bundle against the verified CHART_INVENTORY.md benchmarks.
+
+    In GROWN mode the dataset-dependent numeric benchmarks become advisory
+    (printed, non-gating) — baseline drift after ingestion is expected — while
+    the structural invariants below still gate the exit code.
+    """
     checks = []
 
+    # Structural invariants that must hold in ANY dataset state.
+    grown_gating = {
+        "model probs within [0,1]",
+        "model probs discriminative (max > 0.30)",
+        "bunnies cover >= 100 bowlers",
+        "Chahal bunnies sorted by prob desc",
+        "model metadata present (lr_diagnostics)",
+        "Q5b margin splits present (Phase 2 schema addition)",
+    }
+
     def ck(name, cond, detail=""):
-        checks.append(bool(cond))
+        ok = bool(cond)
+        if GROWN and name not in grown_gating:
+            tag = "PASS" if ok else "ADVISORY"
+            note = "" if ok else "  (baseline drift expected in grown-dataset mode)"
+            print(f"[{tag}] {name}" + (f" — {detail}" if detail else "") + note)
+            return
+        checks.append(ok)
         print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
 
     kpi = bundles["overview"]["kpi"]
@@ -565,7 +601,8 @@ def main():
 
     print("\n===== BENCHMARK VERIFICATION (CHART_INVENTORY.md) =====")
     ok = verify(bundles)
-    print("\n" + ("PHASE 1 COMPLETE — ALL CHECKS PASSED." if ok else "PHASE 1 FAILED — SEE FAILURES ABOVE."))
+    print("\n" + ("PHASE 1 COMPLETE — ALL CHECKS PASSED." if ok else "PHASE 1 FAILED — SEE FAILURES ABOVE.")
+          + ("  [grown-dataset mode: numeric benchmarks advisory]" if GROWN else ""))
     sys.exit(0 if ok else 1)
 
 

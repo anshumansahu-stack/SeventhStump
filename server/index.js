@@ -14,6 +14,7 @@ import {
 import { loadBundles } from "./lib/bundles.js";
 import { loadDataset } from "./lib/dataset.js";
 import { buildAsker } from "./lib/askParser.js";
+import { runCricsheetSync, recordSync } from "./lib/retrain.js";
 import { buildApiRouter } from "./routes/api.js";
 
 const PORT = Number(process.env.PORT ?? 5000);
@@ -80,6 +81,27 @@ async function boot() {
       console.warn("[cron] housekeeping failed:", e.message);
     }
   });
+
+  // Phase 4: automated Cricsheet sync — DISABLED by default (set
+  // ENABLE_CRICSHEET_CRON=true in server/.env during live seasons).
+  // Manual trigger anytime: POST /api/retrain/sync  ({"dry_run":true} to report only).
+  const syncCronEnabled = (process.env.ENABLE_CRICSHEET_CRON ?? "false").toLowerCase() === "true";
+  const syncSchedule = process.env.CRICSHEET_CRON_SCHEDULE ?? "0 4 * * *";
+  if (syncCronEnabled) {
+    cron.schedule(syncSchedule, async () => {
+      console.log("[cron] ENABLE_CRICSHEET_CRON=true — running Cricsheet sync…");
+      try {
+        const result = await runCricsheetSync({});
+        await recordSync(result, "cron:cricsheet-sync");
+        console.log(`[cron] sync done (exit ${result.exitCode}, new matches: ${result.summary?.new_matches ?? "?"}).`);
+      } catch (e) {
+        console.warn("[cron] sync failed:", e.message);
+      }
+    });
+    console.log(`[cron] Cricsheet daily sync ENABLED (${syncSchedule}).`);
+  } else {
+    console.log("[cron] Cricsheet daily sync disabled (ENABLE_CRICSHEET_CRON=false) — trigger via POST /api/retrain/sync.");
+  }
 
   app.listen(PORT, () => {
     console.log(`[seventhstump-server] listening on http://localhost:${PORT} (dbMode=${getDbMode()})`);

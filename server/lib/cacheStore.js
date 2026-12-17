@@ -90,6 +90,16 @@ export async function logRetrain(entry) {
 
 export const getRecentRetrainLogs = () => retrainMemory.slice(-10);
 
+export async function getLatestRetrain() {
+  if (mode === "mongodb") {
+    const doc = await RetrainLog.findOne().sort({ syncedAt: -1 }).lean();
+    if (!doc) return null;
+    return { ...doc, syncedAt: new Date(doc.syncedAt).toISOString() };
+  }
+  const last = retrainMemory[retrainMemory.length - 1];
+  return last ? { ...last, syncedAt: last.syncedAt.toISOString() } : null;
+}
+
 export async function pruneStale(maxAgeMs = 24 * 3600 * 1000) {
   const cutoff = new Date(Date.now() - maxAgeMs);
   if (mode === "mongodb") {
