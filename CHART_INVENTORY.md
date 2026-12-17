@@ -6,7 +6,7 @@
 ---
 
 ## Q1 — Batter Strike Rate (`EDA_Q1.ipynb` → `EDA_Q1/batting_filtered.png`, `batting_matchwise_filtered.png`)
-- **Verified:** CH Gayle career SR = **152.2** on the full dataset. Top SR (≥120 legal balls): V Suryavanshi 229.1, FH Allen 214.1, J Fraser-McGurk 198.4, Priyansh Arya 193.8, A Mhatre 184.1 — *caveat: short-innings debutants inflate SR; UI should show a balls-faced badge.*
+- **Verified:** CH Gayle career SR = **152.2** on the full dataset. Top SR (≥120 legal balls): V Suryavanshi 229.1, FH Allen 214.1, J Fraser-McGurk 198.4, Priyansh Arya 193.8, A Mhatre 184.1 — *caveat: short-innings debutants inflate SR; UI should show a balls-faced badge.* *(Convention note: leaderboard above was computed with the wide/noball-only filter; Phase 1 bundles use the strict-Q1 extras-purified filter → 230.1 / 215.4 / 202.7 / 196.8 / 184.1, identical ordering.)*
 - **Chart:** horizontal bar leaderboard (Recharts `BarChart layout="vertical"`) + per-match drill-down line.
 - **Columns:** `batsman, batsman_runs, wide_runs, noball_runs, bye_runs, legbye_runs, penalty_runs, match_id`.
 - **JSON:** `[{ "batsman": "V Suryavanshi", "balls": 132, "runs": 302, "strike_rate": 229.08 }]`
@@ -30,7 +30,7 @@
 - **JSON:** `[{ "toss_decision": "field", "matches": 820, "toss_win_pct": 54.39, "bat_first_win_pct": 45.61, "chase_win_pct": 54.39 }]`
 
 ## Q3b — Venue Bias + Era Shift (`EDA_Q3.ipynb` → `Q3b_venue_stacked.png`, `Q3b_venue_bias_ranking.png`, `Q3b_era_shift.png`, `Q3b_venue_era.png`)
-- **Verified:** 28 venues ≥10 matches. Most batting-friendly: **Narendra Modi Stadium (−29.4pp)**; most chase-friendly: Saurashtra CA Stadium (+40.0pp, n=10 — small-sample flag). Eras: chase win % 53.6 (2008-14) → 56.6 (2015-19) → 52.9 (2020-26).
+- **Verified:** 28 venues ≥10 matches. Most batting-friendly: **Narendra Modi Stadium (−29.4pp)**; most chase-friendly: Saurashtra CA Stadium (+40.0pp, n=10 — small-sample flag). Eras: chase win % **54.7** (2008-14) → 56.6 (2015-19) → 52.9 (2020-26). *(Correction: the first era figure was 53.6 in EDA_Q3 — its `pd.cut(bins=[2007,…])` open lower bound silently dropped the 2007/08 season (58 matches, 62.1% chase wins); 54.7 is the inclusive, correct value.)*
 - **Chart:** stacked horizontal bar (bat-vs-chase share), bias ranking bar, era grouped bar. Venue **heatmap deferred** to phase 2.
 - **Columns:** `venue, city, season, toss_decision, toss_winner, team1, team2, winner`.
 - **JSON:** `[{ "venue": "Wankhede Stadium", "matches": 132, "bat_first_win_pct": 45.5, "chase_win_pct": 54.5, "chasing_bias": 9.1 }]`
