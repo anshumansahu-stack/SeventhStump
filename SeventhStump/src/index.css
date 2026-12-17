@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+/* ── Stadium-Turf Emerald & Floodlight-Gold design system ─────────────── */
+@theme {
+  --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-turf-950: #052e16;
+  --color-turf-900: #064e3b;
+  --color-turf-800: #14532d;
+  --color-turf-700: #365314;
+  --color-turf-600: #713f12;
+  --color-flood-lime: #a3e635;
+  --color-flood-gold: #facc15;
+  --color-flood-mint: #34d399;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: #f7fee7;
+  font-family: var(--font-body);
+  background-color: #052e16;
+  /* locked background mesh: #052e16 → #064e3b → #14532d → #365314 → #713f12 */
+  background-image:
+    radial-gradient(1100px 700px at 88% -12%, rgba(250, 204, 21, 0.08), transparent 60%),
+    radial-gradient(900px 650px at -12% 112%, rgba(113, 63, 18, 0.35), transparent 55%),
+    linear-gradient(135deg, #052e16 0%, #064e3b 30%, #14532d 55%, #365314 80%, #713f12 100%);
+  background-attachment: fixed;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(163, 230, 53, 0.25);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.recharts-wrapper:focus,
+.recharts-surface:focus {
+  outline: none;
+}
+
+/* slide-over drawer entrance */
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.drawer-in {
+  animation: slide-in-right 0.25s ease-out;
+}
+
+/* standby shimmer for the live-feed widgets (Phase 3 wiring) */
+@keyframes standby-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+.standby-pulse {
+  animation: standby-pulse 1.8s ease-in-out infinite;
+}

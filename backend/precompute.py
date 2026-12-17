@@ -379,21 +379,30 @@ def build_dynamics(d, m):
                 "chase_win_pct": round(float(g.chase_won.mean()) * 100, 2)}
                for k, g in tbl.groupby("inn2_pp_wkts")]
 
-    # ---- Q5b: blowouts
+    # ---- Q5b: blowouts (combined + margin-type splits for the UI toggle)
     valid = m[m.winner.notna() & m.result.notna()].copy()
-    valid["blowout"] = ((valid.result == "runs") & (valid.result_margin >= 40)) | \
-                       ((valid.result == "wickets") & (valid.result_margin >= 6))
+    valid["blowout_runs"] = (valid.result == "runs") & (valid.result_margin >= 40)
+    valid["blowout_wkts"] = (valid.result == "wickets") & (valid.result_margin >= 6)
+    valid["blowout"] = valid.blowout_runs | valid.blowout_wkts
     seasons = []
     for s, g in valid.groupby("season"):
         n = len(g)
         b = int(g.blowout.sum())
+        br = int(g.blowout_runs.sum())
+        bw = int(g.blowout_wkts.sum())
         seasons.append({"season": str(s), "matches": n, "blowouts": b,
-                        "blowout_pct": round(b / n * 100, 2)})
-    dom = {tn: {"team": tn, "won": 0, "conceded": 0} for tn in set(m.team1) | set(m.team2)}
+                        "blowout_pct": round(b / n * 100, 2),
+                        "runs_blowouts": br, "runs_blowout_pct": round(br / n * 100, 2),
+                        "wickets_blowouts": bw, "wickets_blowout_pct": round(bw / n * 100, 2)})
+    dom = {tn: {"team": tn, "won": 0, "conceded": 0,
+                "won_runs": 0, "won_wkts": 0, "conceded_runs": 0, "conceded_wkts": 0}
+           for tn in set(m.team1) | set(m.team2)}
     for _, r in valid[valid.blowout].iterrows():
         loser = r.team2 if r.winner == r.team1 else r.team1
         dom[r.winner]["won"] += 1
+        dom[r.winner]["won_runs" if r.blowout_runs else "won_wkts"] += 1
         dom[loser]["conceded"] += 1
+        dom[loser]["conceded_runs" if r.blowout_runs else "conceded_wkts"] += 1
     dominance = sorted(dom.values(), key=lambda x: (-x["won"], x["team"]))
 
     return {
@@ -407,6 +416,8 @@ def build_dynamics(d, m):
         "q5_dl": {"matches": q5, "chase_win_by_pp_wkts": wk_rate, "n": len(q5)},
         "q5b_blowouts": {
             "overall_pct": round(float(valid.blowout.mean()) * 100, 2),
+            "overall_runs_pct": round(float(valid.blowout_runs.mean()) * 100, 2),
+            "overall_wickets_pct": round(float(valid.blowout_wkts.mean()) * 100, 2),
             "valid_matches": int(len(valid)),
             "seasons": seasons,
             "franchise_dominance": dominance,
@@ -417,7 +428,8 @@ def build_dynamics(d, m):
             "conventions": {
                 "q4": "powerplay overs 0-5, super overs excluded, wide/noball legal filter (EDA_Q4); bins <100/100-125/125-150/150+",
                 "q5": "method == 'D/L'; 1st-innings PP SR wide/noball filter; 2nd-innings PP wickets = bowling-side dismissals (EDA_Q5)",
-                "q5b": "blowout = won by >=40 runs OR >=6 wickets; decided matches only",
+                "q5b": "blowout = won by >=40 runs OR >=6 wickets; decided matches only; "
+                       "runs/wickets margin splits included per season & franchise (Phase 2 addition)",
             },
         },
     }
@@ -500,6 +512,10 @@ def verify(bundles):
     ck("RCB blowouts conceded == 69", dom["Royal Challengers Bengaluru"]["conceded"] == 69)
     s26 = next(s for s in dy["q5b_blowouts"]["seasons"] if s["season"] == "2026")
     ck("2026 blowout pct == 57.53", s26["blowout_pct"] == 57.53)
+    ck("Q5b margin splits present (Phase 2 schema addition)",
+       "runs_blowouts" in dy["q5b_blowouts"]["seasons"][0]
+       and "won_runs" in dy["q5b_blowouts"]["franchise_dominance"][0]
+       and "overall_runs_pct" in dy["q5b_blowouts"])
     ck("Q4 n_innings == 2468", dy["q4_powerplay"]["n_innings"] == 2468, str(dy["q4_powerplay"]["n_innings"]))
 
     mu = bundles["matchups"]

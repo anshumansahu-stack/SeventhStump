@@ -16,6 +16,9 @@ matches_cleaned.csv
 # Node / React / Vite (inside SeventhStump/ and future server/)
 SeventhStump/node_modules/
 SeventhStump/dist/
+SeventhStump/test-results/
+SeventhStump/playwright-report/
+SeventhStump/blob-report/
 node_modules/
 dist/
 .env

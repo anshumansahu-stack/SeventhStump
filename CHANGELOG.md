@@ -7,6 +7,152 @@ semantic versioning once a release is cut. All Python work runs strictly inside
 
 ## [Unreleased]
 
+### Phase 2 — SeventhStump React UI & interactive charts (2026-12-17)
+
+#### Added — design system & shell
+- `SeventhStump/src/index.css` — locked **Stadium-Turf Emerald & Floodlight-Gold** system:
+  background mesh `#052e16 → #064e3b → #14532d → #365314 → #713f12` (+ floodlight radial glows),
+  glass surfaces `bg-[#06281a]/72 backdrop-blur-md border-[#a3e635]/18 hover:border-[#facc15]/30`,
+  rails/headers `bg-[#041d12]/85 backdrop-blur-xl border-[#a3e635]/15`, accents lime `#a3e635` /
+  gold `#facc15` / mint `#34d399` / text `#f7fee7`·`#d9f99d`·`#a7f3d0`, fonts **Sora** (display) /
+  **Inter** (body) / **JetBrains Mono** (`tabular-nums` metrics), drawer + standby keyframes.
+  No legacy `#0F172A`/`#38BDF8` overrides existed (template CSS files were empty) — template
+  assets (`react.svg`, `vite.svg`, `hero.png`) removed.
+- `SeventhStump/src/hooks/useDataBundle.js` — route-scoped lazy bundle cache: each JSON fetched
+  at most once per page load, served from an in-memory Map afterwards (inflight de-dup, cancel-safe).
+  Home pulls only `overview.json` (2.1 KB) + `toss_venue.json` (9.9 KB); the 6 MB `matchups.json`
+  is fetched exclusively on the Matchup Engine / Live routes.
+- `SeventhStump/src/components/Layout.jsx` — nav rail (dataset-verified badge fed live from
+  `overview.kpi`), persistent **⌘K Command Bar** with fuzzy intent router (5 intent patterns →
+  destination + prefilled params; `X vs Y` → bowler/batter split; "death …" → phase preset),
+  mobile nav fallback.
+- `SeventhStump/src/components/SharedUI.jsx` — `Card`, `Badge` (lime/gold/mint/amber/neutral),
+  `CustomTooltip`, `ProbabilityGauge` (SVG semicircle, lime→gold gradient), keyboard-navigable
+  `TypeaheadSelect`, `SegmentedControl`, `StatTile`, `Skeleton`, `EmptyState`, palette constants.
+
+#### Added — screens (all bound to exact `precompute.py` keys)
+- `HomeScreen.jsx` — 4 hero KPIs (1,243 / 295,732 / 47.41% / 165.76), 8 quick-ask chips routed
+  through the intent engine, Top-5 SR & economy previews, toss era-snapshot bar with overall
+  reference line.
+- `PlayersScreen.jsx` — min-balls slider (default 120, amber small-sample badge below), batter
+  typeahead (738 names), phase toggle (Overall/Powerplay/Middle/Death), SR + economy leaderboards
+  (click-to-select), Death-quadrant scatter with median crosshairs (120.3 / 165.8), phase SR
+  profile, slide-over per-match trend drawer.
+- `MatchupsScreen.jsx` — two-step typeaheads (bowler → faced batters, default YS Chahal vs
+  SK Raina, fuzzy `?bowler=`/`?batter=`/`?q=` resolution), duel scorecard trio, EB probability
+  gauge, top-bunnies bar (dismissal-rate ranked, gold #1), collapsible model badge exposing
+  `model.lr_diagnostics` (backend, log-loss vs base, Brier, AUC, conclusion).
+- `VenuesScreen.jsx` — era filter (All / 2007/08–14 / 2015–19 / 2020–26), Q3a grouped bars,
+  Q3b diverging chasing-bias chart (all 46 venues, selected in `#facc15`, small-sample dimmed +
+  flagged, click-to-select), era-shift grouped bars with era highlighting.
+- `DynamicsScreen.jsx` — blowout margin toggle (All / 40+ Runs / 6+ Wickets) driving season trend
+  + franchise dominance keys, Q4 inflection curve with 50% reference line, Q4 wicket drop-off
+  area chart + correlation badges, Q5 DLS scatter (n=23 amber caveat, shape+colour coded
+  outcomes), `?q=2026`-style season highlighting.
+- `LiveScreen.jsx` — 3-state graceful switcher: **Live** (standby shimmer widgets, honest
+  "Phase 3 /api/live" banner), **Off-Match/Rain** (venue tactical preview from `toss_venue.json`),
+  **Historical Replay** (D/L-sample match picker + 4-step scrubber, PP-pace gauge marking the
+  match's SR bin on the Q4 curve, final-outcome win-prob bar); DLS & blowout radar (recent D/L
+  matches + blowout-prone franchises) always data-live.
+
+#### Changed
+- `SeventhStump/src/App.jsx` — router shell (react-router-dom, `basename={import.meta.env.BASE_URL}`,
+  6 routes + catch-all).
+- `SeventhStump/vite.config.js` — added `@tailwindcss/vite` plugin.
+- `SeventhStump/index.html` — title, description, theme-color, Google Fonts (Sora/Inter/JetBrains Mono).
+- `backend/precompute.py` — **additive schema extension**: `dynamics.json → q5b_blowouts` now also
+  emits `runs_blowouts`/`runs_blowout_pct`/`wickets_blowouts`/`wickets_blowout_pct` per season,
+  `won_runs`/`won_wkts`/`conceded_runs`/`conceded_wkts` per franchise, and
+  `overall_runs_pct`/`overall_wickets_pct` — required so the margin toggle binds to real data
+  instead of a dead control. All existing keys unchanged; bundles regenerated; verification now
+  **28/28 PASS** (new check: margin splits present).
+
+#### Added — dependencies (SeventhStump/, npm)
+- `tailwindcss@4.3.5`, `@tailwindcss/vite`, `recharts@3.11.3`, `lucide-react@1.94.0`,
+  `react-router-dom@7.18.8`.
+
+#### Verified
+- `npm run lint` → **0 errors** (4 `react-hooks/exhaustive-deps` warnings left intentionally —
+  deps arrays reference the source object, e.g. `[dy]`, so memos stay stable).
+- `npm run build` → **success** in ~1.0 s: `dist/` = 790 KB JS (227 KB gzip) + 25 KB CSS +
+  all 6 JSON bundles copied from `public/data/` (fetch paths verified in build output).
+
+#### Known limitations / follow-ups
+- Live-state widgets are standby by design until Phase 3 `/api/live`; replay scrubber covers the
+  23-match D/L sample until Phase 3 unlocks all 1,243 historical matches.
+- Venue chasing bias is an all-eras aggregate (bundle granularity); era filter drives the
+  era-shift chart only.
+- Single 790 KB chunk triggers Vite's >500 kB advisory — route-level `React.lazy` code-splitting
+  is a cheap Phase 2.1 follow-up.
+- `npm audit` reports 3 vulnerabilities inherited from the template's devDeps (not touched to
+  avoid destabilising the pinned Vite 8 setup).
+
+#### Added — E2E smoke suite (appended 2026-12-17)
+- `SeventhStump/playwright.config.js` — auto-starts the Vite dev server on `http://localhost:5173`
+  (reuses a running instance), headless Chromium, single sequential worker, list reporter,
+  trace+screenshot on failure.
+- `SeventhStump/tests/phase2.spec.js` — 9 smoke tests covering the four Phase 2 acceptance
+  requirements; run with `npm run test:e2e` (new script; `@playwright/test@1.66.0` devDep).
+
+#### Test results — 9/9 PASSED (33.8 s, headless Chromium @ http://localhost:5173)
+| # | Test | Result |
+|---|------|--------|
+| 1 | Home loads `/data/overview.json`; `/data/matchups.json` never eagerly fetched (network-level assertion) | ✅ 7.5 s |
+| 2–6 | Home / Players / Matchups / Venues / Dynamics routes render with 0 uncaught page errors and ≥ min non-empty Recharts surfaces (1/3/1/3/5) | ✅ 2.3–2.8 s each |
+| 7 | Live route renders clean (standby banner) + Historical Replay mode shows the PP pace chart | ✅ 2.5 s |
+| 8 | ⌘K Command Bar "Chahal vs Raina" → `/matchups` → "YS Chahal vs SK Raina" duel with **33.3%** historical dismissal rate | ✅ 2.7 s |
+| 9 | Players min-balls slider below 120 reveals the `Small Sample` warning badge | ✅ 2.8 s |
+
+#### Fixed (bugs surfaced by the smoke suite)
+- `SharedUI.jsx` — `SegmentedControl` crashed when options carried icon components
+  (`{o.icon}` rendered a function as a React child → the entire Live screen unmounted).
+  Now renders `<o.icon size={13} />`.
+- `MatchupsScreen.jsx` — `?batter=`/`?q=` fuzzy resolution ran against the *bowler-scoped* list
+  while it was still empty (pre-bowler-resolution), so "Raina" was silently dropped and the
+  batter-validity effect substituted `batterOptions[0]` (MS Dhoni). Resolution now uses a new
+  global all-batsmen list; the scoped-list validity effect is unchanged.
+- `PlayersScreen.jsx` — slider warning badge copy aligned to spec wording:
+  "Small Sample · below 120-ball threshold".
+- `.gitignore` — ignores `SeventhStump/test-results/`, `playwright-report/`, `blob-report/`.
+- Post-fix re-verification: `npm run lint` → 0 errors (4 known exhaustive-deps warnings);
+  `npm run build` → success (849 ms).
+
+### Phase 2 polish — UI refinements (appended 2026-12-17) · **PHASE 2 STATUS: COMPLETE — ready to commit**
+
+#### Changed — PlayersScreen layout reorder
+- Section order is now: filter/search bar → **leaderboards (search results)** → batter profile
+  (search result) → Death-overs quadrant → drawer. The profile card moved from below the tall
+  scatter to directly beneath the leaderboards, so search results are visible without scrolling;
+  secondary phase/scatter analysis sits after the primary results, per spec.
+
+#### Fixed — dropdown & combobox stacking contexts (all screens)
+- Root cause: `backdrop-blur-md` on `Card` surfaces creates isolated stacking contexts, so
+  absolutely-positioned dropdowns inside earlier cards rendered **behind** later sibling cards.
+- Fix: every overlay now renders through **React portals** (`createPortal` → `document.body`) at
+  fixed viewport coordinates, tracked on scroll/resize:
+  - `SharedUI.jsx` `TypeaheadSelect` — list at `z-index 100`, restyled to the locked glass
+    (`bg-[#041d12] border-[#a3e635]/35 shadow-2xl`); outside-click now respects the portal node.
+  - `Layout.jsx` CommandBar — intent dropdown portalled at `z-index 100` (escapes the header's
+    `backdrop-blur-xl` context).
+  - Affects Players, Matchups, Venues, Live screens + the global command bar (Dynamics has no
+    dropdowns; its toggles are inline `SegmentedControl`s).
+
+#### Added — contextual `ChartInfoButton` on every chart & KPI card
+- `SharedUI.jsx`: reusable `ChartInfoButton` (lucide `Info`, portal popover at `z-index 110`,
+  opens on hover **or** click, closes on Escape/scroll/mouse-leave with 160 ms grace) showing a
+  three-part plain-English popover: **what the chart shows · how the metric is calculated · how
+  to read it**. `Card` gained an `info` prop rendering it consistently in the top-right header.
+- **29 info popovers** wired across all screens (each with metric-specific content — extras-purified
+  SR, bowler-credited dismissals, EB posterior formula, 50% PP inflection line, `n=23` D/L caveat,
+  median crosshairs 120.3/165.8, small-sample thresholds, Phase 3 standby notes):
+  Home 7 (4 KPI + 2 Top-5 + era) · Players 4 · Matchups 3 · Venues 4 · Dynamics 5 · Live 6.
+
+#### Verified
+- `npm run lint` → **0 errors** (4 known exhaustive-deps warnings, unchanged).
+- `npm run build` → **success (825 ms)**.
+- `npm run test:e2e` → **9/9 passed (34.9 s)** — portal refactor did not regress any smoke test
+  (command-bar routing, slider badge, route rendering, lazy-loading boundary all still green).
+
 ### Phase 1 — SeventhStump data layer & H2H model (2026-12-17)
 
 #### Added — scripts
