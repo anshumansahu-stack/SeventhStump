@@ -7,6 +7,33 @@ semantic versioning once a release is cut. All Python work runs strictly inside
 
 ## [Unreleased]
 
+### Deploy — Vercel (frontend) + Render (API) split deployment (2026-12-18)
+
+- **`SeventhStump/vercel.json`** (new): Vite framework config (`npm run build` → `dist/`), SPA
+  catch-all rewrite (`/(.*)` → `/index.html`) so direct refreshes on client routes work, and CDN
+  cache headers on `/data/*` (`public, max-age=300, stale-while-revalidate=86400` +
+  `Access-Control-Allow-Origin: *`) keeping the six lazy-loaded JSON bundles CDN-friendly.
+- **`render.yaml`** (new, repo root): `seventhstump-api` Node web service with `rootDir: .` —
+  the whole repo is checked out, so `matches_cleaned.csv`, `deliveries_cleaned.csv` and
+  `SeventhStump/public/data/*.json` resolve at boot with **no Python/Cricsheet on Render**.
+  Build `npm install --prefix server`, start `node server/index.js`, health `/api/health`,
+  `plan: free`; `NODE_ENV=production` + `ENABLE_CRICSHEET_CRON=false` pinned, `CORS_ORIGIN` /
+  `MONGO_URI` / `CRICKET_API_KEY` marked `sync: false` (dashboard-set secrets).
+- **`server/index.js` CORS hardening:** the origin option is now a callback allowing the
+  comma-separated `CORS_ORIGIN` allow-list **plus any `https://*.vercel.app` origin when
+  `NODE_ENV=production`** (production deployment + every preview URL); local dev stays strict
+  (allow-list only). Disallowed origins receive no ACAO header (browser blocks).
+- **`.gitignore` audit (no changes needed):** both CSVs and `SeventhStump/public/data/*.json`
+  are already un-ignored/tracked for Render; venvs, `raw_datasets/`, `misc_datasets/`,
+  `node_modules/`, `dist/` and `.env` files remain ignored — verified with `git check-ignore`.
+- **Verified:** `npm run build` (Vite ✓ 14.5 s, 6 bundles copied into `dist/data/`),
+  `node --test server/tests/phase3.test.js` 5/5, `render.yaml` YAML-parsed inside
+  `seventhstump_venv` (pyyaml), `node --check server/index.js`, and live CORS probes in both
+  modes (allow-list echo, preview-URL echo in prod only, `evil.example.com` blocked in both).
+- **Deploy notes:** Vercel project root = `SeventhStump/`; set `VITE_API_URL` to the Render
+  service URL there. Render: connect the repo → blueprint auto-detected → fill the three
+  `sync:false` vars. Local dev unchanged (`npm run dev` at root still boots :5000 + :5173).
+
 ### Docs — public README.md (2026-12-18)
 
 - Added repo-root **`README.md`** (~600 lines) serving as both the public GitHub showcase and the

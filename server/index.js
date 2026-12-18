@@ -21,12 +21,26 @@ const PORT = Number(process.env.PORT ?? 5000);
 const startedAt = Date.now();
 
 const app = express();
+
+// CORS policy — comma-separated allow-list (CORS_ORIGIN) plus, in production
+// only, ANY Vercel deployment/preview URL (*.vercel.app). Local dev keeps the
+// strict default (http://localhost:5173) so preview URLs can't spoof origins
+// off a dev machine. Disallowed origins simply receive no ACAO header.
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN ?? "http://localhost:5173")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const IS_PROD = (process.env.NODE_ENV ?? "").toLowerCase() === "production";
+const VERCEL_ORIGIN = /^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.vercel\.app$/i;
+
 app.use(
   cors({
-    origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // no Origin: curl, health checks, same-origin
+      if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+      if (IS_PROD && VERCEL_ORIGIN.test(origin)) return callback(null, true);
+      return callback(null, false);
+    },
   }),
 );
 app.use(express.json());

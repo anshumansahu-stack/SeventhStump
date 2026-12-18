@@ -1,0 +1,40 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Render blueprint — SeventhStump API (server/)
+#
+# The service root is the REPO ROOT (rootDir: ".") so the relative paths in
+# server/lib/dataset.js + bundles.js (anchored on __dirname/../..) resolve
+# exactly as they do locally: matches_cleaned.csv, deliveries_cleaned.csv and
+# SeventhStump/public/data/*.json are all committed and present at boot — no
+# Python or Cricsheet download needed on Render's Node runtime.
+#
+# The React frontend deploys separately on Vercel from SeventhStump/
+# (see SeventhStump/vercel.json). Set its VITE_API_URL to this service's URL.
+#
+# Env vars with sync:false are filled in the Render dashboard:
+#   CORS_ORIGIN      e.g. https://seventhstump.vercel.app
+#                    (production also auto-allows ANY *.vercel.app origin,
+#                     so preview deploys never hit CORS blocks)
+#   MONGO_URI        blank → zero-crash in-memory cache (fine for demos)
+#   CRICKET_API_KEY  blank → /api/live serves the bundle-enriched preview
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  - type: web
+    name: seventhstump-api
+    runtime: node
+    plan: free            # bump to "starter" to avoid free-tier spin-down
+    rootDir: .
+    buildCommand: npm install --prefix server
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_CRICSHEET_CRON
+        value: "false"    # Phase 4 sync cron stays off (no venv on Render);
+                          # manual POST /api/retrain/sync also degrades safely
+      - key: CORS_ORIGIN
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: CRICKET_API_KEY
+        sync: false
